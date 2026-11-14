@@ -18,7 +18,7 @@ Contenido: [Medición](#medición) · [Técnicas](#técnicas) · [Cortes](#corte
 | Digitalización (procesos Ink/Stitch) | 414,1 s | 179,8 s |
 | Troubleshoot | `Border crosses itself` | ninguno |
 
-Margen al bastidor ≥9,7 mm por lado. SHA256: PNG `3ba1cfc1…6f6c8`, E1 `8fb87ee0…936c0`, SVG previo al ruteo `f3ba464e…ddc130`, SVG final `7fe9496b…bb3f9`, JEF `d4a55247…69d71`. Todos en [measurements.json](measurements.json).
+Margen al bastidor ≥9,7 mm por lado. SHA256: PNG `3ba1cfc1…6f6c8`, E1 `8fb87ee0…936c0`, SVG previo al ruteo `8a86ab6d…f812c4` (regenerado 2026-11-14 tras la reduccion por area de e9606f2; la tabla de tecnicas describe la corrida del 2026-11-10), SVG final `7fe9496b…bb3f9`, JEF `d4a55247…69d71`. Todos en [measurements.json](measurements.json).
 
 ## Técnicas
 
