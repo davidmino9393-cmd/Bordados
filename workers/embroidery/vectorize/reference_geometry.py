@@ -18,6 +18,14 @@ from .types import check_cancel
 RUNNING_BELOW_MM = 1.0
 WIDE_FILL_FROM_MM = 7.0
 MIN_REFERENCE_FILL_AREA_MM2 = 2.0
+# A shape wider than the satin limit whose sub-limit zones are short tapering tips (star points, leaf ends) is one
+# compact fill, not a body plus separate satin columns joined by a seam. Both limits below are measured on the zone
+# that does not survive a 4 mm opening ("thin zone"). A tip tapers, so the part of it that is still >= 2 mm wide is
+# short (a 36 degree point keeps ~3 mm). A stem or serif keeps its width, so its 2 mm core runs the whole length.
+# The 12 mm cap (3x the satin limit) also rejects a hairline tail, which has no 2 mm core. Not tunable via settings.
+COMPACT_CORE_WIDTH_MM = 2.0
+COMPACT_CORE_MAX_MM = 5.0
+COMPACT_THIN_MAX_MM = 12.0
 # A rescued small stroke whose outline touches another colour along more than this share is an antialias seam
 # or rim between two colours (El Fortín: 1 px mauve line where the coloured and grey halves meet), not a drawn line.
 SEAM_CONTACT_SHARE = 0.5
@@ -303,11 +311,42 @@ def _contact_share(image, origin, others):
     return ImageChops.multiply(outline, near).histogram()[255] / total if total else 0.
 
 
+def _extent_exceeds(image, origin, scale, tolerance, cancel, limit, min_area=0.):
+    for ring in _mask_contours(image, origin, scale, tolerance, cancel):
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        if max(max(xs) - min(xs), max(ys) - min(ys)) > limit and stitchable.ring_area_mm2(ring) >= min_area:
+            return True
+    return False
+
+
+def _is_compact_broad(widths, origin, scale, tolerance, cancel):
+    """True for a shape wider than the satin limit whose thinner zones are tapering tips, not corridors."""
+    broad = _opening(widths.image, math.ceil(4 / scale), cancel)
+    if not broad.histogram()[255]:
+        return False  # widest part within the satin limit: a genuine stroke keeps its local columns
+    thin = ImageChops.subtract(widths.image, broad)
+    if not thin.histogram()[255]:
+        return True
+    core = _opening(thin, math.ceil(COMPACT_CORE_WIDTH_MM / scale), cancel)
+    return not (_extent_exceeds(core, origin, scale, tolerance, cancel, COMPACT_CORE_MAX_MM)
+                or _extent_exceeds(thin, origin, scale, tolerance, cancel, COMPACT_THIN_MAX_MM,
+                                   MIN_REFERENCE_FILL_AREA_MM2))
+
+
 def _decision(index, outer, holes, widths, origin, scale, tolerance, color, cancel, elastic=False, others=None):
     stats = _statistics([widths], scale)
     area = widths.pixels * scale * scale
     omitted = stitchable.OMITTED_NEAR_WHITE if stitchable.is_near_white(color) else None
     units, covered = [], None
+    if not omitted and _is_compact_broad(widths, origin, scale, tolerance, cancel):
+        unit = _fill_unit(index, [outer, *holes], widths, stats, origin, scale, tolerance, cancel)
+        if unit:
+            height = max(y for _, y in outer) - min(y for _, y in outer)
+            unit.update(local_width_mm=max(unit["local_width_mm"], 4.), geometry_role="compact_single_fill",
+                        satin_limitation=None, fallback_reason="compact_shape_wider_than_satin_limit_single_fill",
+                        micro=False, row_spacing_mm=.35, source_height_mm=height,
+                        pull_compensation_mm=.35 if elastic else .25)
+            return [unit]
     if not omitted:
         units, covered = local_columns.derive(widths.image, origin, scale, _thin, cancel)
         if (stitchable.ring_area_mm2(outer) < stitchable.MIN_STITCHABLE_AREA_MM2
