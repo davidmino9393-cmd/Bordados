@@ -13,7 +13,7 @@ from embroidery_contracts.design import CoordinateFrame, DesignDecision, Embroid
 
 from .contours import contours
 from .segmentation import decode, segment
-from .thin_features import measure as measure_thin_features
+from .thin_features import measure as measure_thin_features, measure_negative_space
 from .types import VectorizeResult, check_cancel, fail, issue
 from . import reference_geometry
 
@@ -46,6 +46,10 @@ def vectorize(image: bytes, media_type: str, asset: SourceAsset, analysis: Analy
     evidence = _evidence(segmented, traced, asset, analysis, settings, affine)
     evidence["stroke_width"] = widths
     evidence["minimum_feature"] = measure_thin_features(segmented, traced, objects, abs(affine[0]), cancel)
+    evidence["negative_space"] = measure_negative_space(
+        segmented, objects, abs(affine[0]), cancel,
+        offset_mm=(affine[4] + segmented.origin_x * affine[0], affine[5] + segmented.origin_y * affine[3]),
+    )
     issues = _issues(objects, segmented.evidence, evidence["minimum_feature"]) + reference_geometry.legibility_issues(widths)
     check_cancel(cancel)
     svg = _editable_svg(document, evidence)
