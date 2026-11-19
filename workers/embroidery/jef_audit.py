@@ -49,6 +49,31 @@ def binary_commands(data):
     raise ValueError("Missing JEF END")
 
 
+def block_fingerprints(raw):
+    """Hash each block including its start: detects shape changes and shifts.
+
+    The hash does not claim to detect changes outside the block.
+    Coordinates in events_01mm are tenths of a millimeter; canonical values
+    are hundredths of a millimeter.
+    """
+    blocks, events = [], []
+    x = y = 0
+    start = [0, 0]
+    stitches = jumps = 0
+    for command, next_x, next_y in raw["events_01mm"]:
+        events.append([command, (next_x - x) * 10, (next_y - y) * 10])
+        stitches += command == "stitch"
+        jumps += command == "jump"
+        x, y = next_x, next_y
+        if command in ("color_change", "end"):
+            canonical = json.dumps([start, events], separators=(",", ":")).encode()
+            blocks.append({"index": len(blocks), "stitches": stitches, "jumps": jumps,
+                           "sha256": hashlib.sha256(canonical).hexdigest()})
+            start, events = [x * 10, y * 10], []
+            stitches = jumps = 0
+    return blocks
+
+
 def measure(pattern, raw):
     stitches = [s for s in pattern.stitches if s[2] & pe.COMMAND_MASK == pe.STITCH]
     if not stitches or not all(math.isfinite(v) for s in pattern.stitches for v in s[:2]):
@@ -70,6 +95,7 @@ def measure(pattern, raw):
             "stitch_bounds_mm": [min(xs), min(ys), max(xs), max(ys)],
             "needle_stitches": counts[pe.STITCH], "thread_blocks": len(pattern.threadlist),
             "needle_stitches_by_thread_block": stitches_by_block,
+            "color_blocks": block_fingerprints(raw),
             "color_changes": counts[pe.COLOR_CHANGE], "raw_jump_commands": raw["counts"].get("jump", 0),
             "displacement_jump_commands": counts[pe.JUMP], "interpreted_trims": counts[pe.TRIM],
             "end_commands": counts[pe.END], "hoop_code": raw["hoop_code"],
