@@ -333,7 +333,7 @@ def _is_compact_broad(widths, origin, scale, tolerance, cancel):
                                    MIN_REFERENCE_FILL_AREA_MM2))
 
 
-def _decision(index, outer, holes, widths, origin, scale, tolerance, color, cancel, elastic=False, others=None):
+def _decision(index, outer, holes, widths, origin, scale, tolerance, color, cancel, elastic=False, others=None, pile=False):
     stats = _statistics([widths], scale)
     area = widths.pixels * scale * scale
     omitted = stitchable.OMITTED_NEAR_WHITE if stitchable.is_near_white(color) else None
@@ -369,7 +369,7 @@ def _decision(index, outer, holes, widths, origin, scale, tolerance, color, canc
                            "source_height_mm": source_height, "geometry_role": role,
                            "omitted": None, "fill_path_mm": None, "satin_limitation": None,
                            "derivation": "mask_skeleton_local_normal_intersections_verified_inside_stroke",
-                           "row_spacing_mm": .55 if micro else .4,
+                           "row_spacing_mm": satin_spacing(micro, pile),
                            "pull_compensation_mm": 0 if unit["technique"] == "running" else .35 if elastic else .25,
                            "micro": micro, **unit})
 
@@ -443,13 +443,13 @@ def _decision(index, outer, holes, widths, origin, scale, tolerance, color, canc
                        "fill_path_mm": None, "row_spacing_mm": None, "pull_compensation_mm": 0}]
 
 
-def measure_object(obj, scale, tolerance, cancel=None, grid_origin=(0, 0), elastic=False, others=None):
+def measure_object(obj, scale, tolerance, cancel=None, grid_origin=(0, 0), elastic=False, others=None, pile=False):
     measured, rings, kept_area = [], [], 0.
     for index, outer, holes in _components(obj.path_data_mm, cancel):
         check_cancel(cancel)
         image, origin = _mask([outer, *holes], scale, cancel, grid_origin)
         widths = Widths(image, scale, cancel)
-        units = _decision(index, outer, holes, widths, origin, scale, tolerance, obj.work_color, cancel, elastic, others)
+        units = _decision(index, outer, holes, widths, origin, scale, tolerance, obj.work_color, cancel, elastic, others, pile)
         rings.extend(units)
         if any(not unit["omitted"] for unit in units):
             kept_area += widths.pixels * scale * scale
@@ -468,6 +468,24 @@ def measure_object(obj, scale, tolerance, cancel=None, grid_origin=(0, 0), elast
 # Las estables (gabardina, jean, lino, algodón plano) quedan en 0,25. Un id desconocido se trata como estable.
 ELASTIC_FABRIC_PROFILES = frozenset({"pique", "polar"})
 ELASTIC_KEYWORDS = ("elastic", "knit", "punto", "jersey", "lycra", "licra", "toalla", "felpa", "franela")
+
+
+# Guía 3.2 y matriz 7 («Toallas y felpa»): en telas con pelo el satén se cose a 0,30 mm pico a pico, porque a 0,40 las
+# fibras escapan entre pasadas; el espaciado relajado de microtexto (0,50-0,60) es solo para telas estables y lisas (6.3).
+PILE_FABRIC_PROFILES = frozenset({"polar"})
+PILE_KEYWORDS = ("toalla", "felpa", "polar", "fleece", "terry", "peluche", "corderito", "chenille")
+SATIN_SPACING_MM = 0.40
+MICRO_SATIN_SPACING_MM = 0.55
+PILE_SATIN_SPACING_MM = 0.30
+
+
+def is_pile(fabric_profile):
+    name = str(fabric_profile or "").lower()
+    return name in PILE_FABRIC_PROFILES or any(word in name for word in PILE_KEYWORDS)
+
+
+def satin_spacing(micro, pile):
+    return PILE_SATIN_SPACING_MM if pile else MICRO_SATIN_SPACING_MM if micro else SATIN_SPACING_MM
 
 
 def is_elastic(fabric_profile):
@@ -508,8 +526,9 @@ def apply(document, cancel=None, settings=None):
     pages = _coloured_pages(document, scale, cancel)
     for obj in document.objects:
         elastic = is_elastic(getattr(settings, "fabric_profile", None))
+        pile = is_pile(getattr(settings, "fabric_profile", None))
         rings, stats = measure_object(obj, scale, stitchable.tolerance_for(document), cancel, (affine[4], affine[5]), elastic,
-                                      _others(pages, obj.object_id))
+                                      _others(pages, obj.object_id), pile)
         kept = [r for r in rings if not r["omitted"]]
         techniques = {r["technique"] for r in kept}
         technique = next(iter(techniques)) if len(techniques) == 1 else "fill"

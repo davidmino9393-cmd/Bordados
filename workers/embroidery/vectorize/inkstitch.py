@@ -185,7 +185,8 @@ def _unit_attributes(index, unit):
                 "inkstitch:running_stitch_tolerance_mm": str(REFERENCE_RUNNING_TOLERANCE_MM),
                 "inkstitch:min_stitch_length_mm": str(REFERENCE_MIN_STITCH_MM)}
     if technique == "satin":
-        return {"inkstitch:satin_column": "true", "inkstitch:zigzag_spacing_mm": str(.55 if micro else .4),
+        return {"inkstitch:satin_column": "true",
+                "inkstitch:zigzag_spacing_mm": str(unit.get("row_spacing_mm") or (.55 if micro else .4)),
                 "inkstitch:short_stitch_inset": "0.15", "inkstitch:max_stitch_length_mm": "7.0",
                 "inkstitch:start_at_nearest_point": "false", "inkstitch:end_at_nearest_point": "false",
                 # Guía 6.3: en microtexto el refuerzo depende de la tela; en telas elásticas o blandas se conserva la pasada central.

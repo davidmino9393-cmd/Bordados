@@ -70,6 +70,19 @@ class ReferenceTechniqueTests(unittest.TestCase):
                 self.assertTrue(satin)
                 self.assertEqual(set(satin), {expected.get(fabric["profile_id"], .25)})
 
+    def test_pile_fabrics_get_the_denser_satin_the_guide_gives_them(self):
+        """Guía, «Toallas y felpa»: satén a 0,30 mm pico a pico en telas con pelo; en las lisas, 0,40 (0,55 en microtexto)."""
+        catalog = json.loads((ROOT / "services" / "api" / "profiles.json").read_text(encoding="utf-8"))
+        image = Image.new("RGBA", (240, 100))
+        ImageDraw.Draw(image).rectangle((20, 40, 219, 69), fill=(20, 40, 90))
+        for fabric in [f["profile_id"] for f in catalog["fabrics"]] + ["toalla_algodon"]:
+            with self.subTest(fabric=fabric):
+                config = settings(12, 5, 1).model_copy(update={"fabric_profile": fabric})
+                value = result_for(png(image), configuration=config)
+                root = ET.fromstring(to_reference_inkstitch_svg(value))
+                spacing = {p.get(INKSTITCH + "zigzag_spacing_mm") for p in root.iter(f"{SVG}path") if p.get("data-technique") == "satin"}
+                self.assertEqual(spacing, {"0.3"} if fabric in ("polar", "toalla_algodon") else {"0.55"})  # 1,5 mm de alto: microtexto
+
     def test_micro_satin_keeps_the_centre_run_only_on_elastic_fabrics(self):
         """Guía 6.3: en microtexto el refuerzo se decide por la tela; nunca contorno ni zigzag."""
         image = Image.new("RGBA", (240, 100))
