@@ -14,6 +14,8 @@ Regla (determinista, sin ajustes por logo):
      (distancia RGB a ese segmento <= BLEND_TOLERANCE) ni un vecino a <= MERGE_RADIUS de una tinta. Un color con
      >= INTERIOR_MIN_PX píxeles lejos del fondo (a más de BAND_PX) es tinta real aunque caiga sobre un segmento
      (pero un vecino casi idéntico de otra tinta siempre se fusiona: es ruido de compresión).
+     Tampoco es tinta una mezcla `tinta -> tinta` (el antialias entre el amarillo y su contorno negro, Floricienta) si
+     sus píxeles son una franja de 1-2 px que desaparece al erosionar un píxel.
   2. Si hay más tintas que `color_limit`, la menos poblada se fusiona con la tinta más cercana (se declara).
   3. Una tinta con < 1 % de la figura a <= MINOR_RADIUS de otra es una sombra de ruido y se fusiona (se declara).
   4. Cada píxel de la figura pasa a la tinta más cercana o al fondo, lo que sea más cerca en RGB: eso es la misma
@@ -30,6 +32,9 @@ from vectorize.image_input import decode_raster
 from vectorize.segmentation import _foreground
 
 BLEND_TOLERANCE = 30.0
+# Mezcla entre dos tintas: más holgada, porque la condición fuerte es que sea una franja de 1-2 px (un naranja real
+# cae entre el rojo y el amarillo, pero tiene cuerpo y no pasa).
+INK_BLEND_TOLERANCE = 45.0
 MERGE_RADIUS = 40.0
 BAND_PX = 3
 INTERIOR_MIN_PX = 64
@@ -78,6 +83,31 @@ def _blend_distance(colour, ink):
     return _distance(colour, projected)
 
 
+def _between_distance(colour, a, b):
+    """Distancia RGB de `colour` al tramo interior del segmento a->b (mezcla de dos tintas); infinita fuera de él."""
+    direction = tuple(y - x for x, y in zip(a, b))
+    norm = sum(value * value for value in direction)
+    if norm == 0:
+        return float("inf")
+    t = sum((c - x) * d for c, x, d in zip(colour, a, direction)) / norm
+    if not 0.1 <= t <= 0.9:
+        return float("inf")
+    return _distance(colour, tuple(x + t * d for x, d in zip(a, direction)))
+
+
+def _is_thin(rgb, colour):
+    """Ese color y sus vecinos (a <= MERGE_RADIUS) son franjas de 1-2 px: erosionando un píxel no queda cuerpo.
+
+    Con ruido de compresión el cuerpo de una tinta es un salpicado de tonos vecinos: se mira el color con sus vecinos, no
+    solo el exacto (si no, un pétalo naranja real parecería una franja).
+    """
+    import numpy
+    pixels = numpy.asarray(rgb, dtype=numpy.int32)
+    near = ((pixels - numpy.array(colour)) ** 2).sum(axis=2) <= MERGE_RADIUS ** 2
+    mask = Image.fromarray((near * 255).astype(numpy.uint8))
+    return mask.filter(ImageFilter.MinFilter(3)).histogram()[255] < INTERIOR_MIN_PX
+
+
 def _colours(image, mask):
     plain = Image.new("RGB", image.size, (255, 255, 255))
     plain.paste(image, mask=mask)
@@ -85,7 +115,7 @@ def _colours(image, mask):
     return {colour: count for count, colour in found}
 
 
-def _inks(counts, interior_counts):
+def _inks(counts, interior_counts, thin=lambda colour: False):
     ordered = sorted((item for item in counts.items() if item[0] != (255, 255, 255)), key=lambda item: (-item[1], item[0]))
     inks, explained = [], {}
     for colour, count in ordered:
@@ -99,6 +129,8 @@ def _inks(counts, interior_counts):
             _blend_distance(colour, ink) <= BLEND_TOLERANCE and sum(colour) >= sum(ink) for ink in inks
         ):
             explained[colour] = "blend"
+        elif any(_between_distance(colour, a, b) <= INK_BLEND_TOLERANCE for i, a in enumerate(inks) for b in inks[i + 1:])                 and thin(colour):
+            explained[colour] = "ink_blend"
         else:
             inks.append(colour)
     return inks, explained
@@ -154,7 +186,7 @@ def clean_palette(data, media_type, color_limit, cancel=None):
     if len(counts) > MAX_DISTINCT_COLOURS:
         return _skip("demasiados colores distintos (foto o degradado): no es un logo plano", distinct_colours=len(counts))
     interior_counts = _colours(rgb, interior)
-    inks, explained = _inks(counts, interior_counts)
+    inks, explained = _inks(counts, interior_counts, lambda colour: _is_thin(rgb, colour))
     if not inks:
         return _skip("sin tintas por encima del blanco")
     # Una capa casi blanca REAL (con cuerpo, no un halo) no es un hilo: el motor la toma como fondo y lo informa. No cuenta
@@ -179,7 +211,7 @@ def clean_palette(data, media_type, color_limit, cancel=None):
     kept = {index: histogram[index] for index in range(len(inks))}
     removed = foreground_pixels - sum(kept.values())
     ink_hex = [_hex(colour) for colour in inks]
-    by_rule = {"blend": 0, "near_white": 0, "neighbour": 0}
+    by_rule = {"blend": 0, "ink_blend": 0, "near_white": 0, "neighbour": 0}
     for colour, rule in explained.items():
         by_rule[rule] += counts[colour]
     report = {
