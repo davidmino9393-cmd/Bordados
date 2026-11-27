@@ -29,6 +29,9 @@ COMPACT_THIN_MAX_MM = 12.0
 # A rescued small stroke whose outline touches another colour along more than this share is an antialias seam
 # or rim between two colours (El Fortín: 1 px mauve line where the coloured and grey halves meet), not a drawn line.
 SEAM_CONTACT_SHARE = 0.5
+# Solapamiento (Wilcom «overlap»): un relleno se mete esto por debajo de los colores que se cosen después, nunca hacia la
+# tela. Sin esto queda una línea de puntos sin hilo donde dos colores se tocan (El Fortín: mitad de color y mitad gris).
+UNDERLAP_MM = 0.3
 NARROW_ROW_SPACING_MM = 0.35
 WIDE_ROW_SPACING_MM = 0.35
 MAX_COMPENSATION_MM = 0.25
@@ -554,7 +557,47 @@ def apply(document, cancel=None, settings=None):
     if outlined.borders:
         # El borde se cose después de los rellenos que contornea: el hilo oscuro pasa al final.
         objects.sort(key=lambda o: o.object_id == outlined.dark_object_id)
+    objects = _underlap(objects, pages, scale, (affine[4], affine[5]), stitchable.tolerance_for(document), cancel)
     return document.model_copy(update={"objects": tuple(objects)}), evidence
+
+
+def _underlap(objects, pages, scale, grid_origin, tolerance, cancel):
+    """Cada relleno crece UNDERLAP_MM solo sobre los colores que se cosen después (los tapan), nunca hacia la tela."""
+    radius = max(1, round(UNDERLAP_MM / scale))
+    output = []
+    for position, obj in enumerate(objects):
+        later = None
+        for other in objects[position + 1:]:
+            page = pages.get(other.object_id)
+            if page is not None:
+                later = page if later is None else ImageChops.lighter(later, page)
+        rings = obj.reference_rings
+        if later is None or not any(r["technique"] == "fill" and not r["omitted"] and r.get("fill_path_mm") for r in rings):
+            output.append(obj)
+            continue
+        changed = []
+        for unit in rings:
+            if unit["technique"] != "fill" or unit["omitted"] or not unit.get("fill_path_mm"):
+                changed.append(unit)
+                continue
+            check_cancel(cancel)
+            parts = [ring for _, outer, holes in _components(unit["fill_path_mm"], cancel) for ring in (outer, *holes)]
+            image, origin = _mask(parts, scale, cancel, grid_origin) if parts else (None, None)
+            if image is None:
+                changed.append(unit)
+                continue
+            piece = ImageOps.expand(image, radius, fill=0)
+            left, top = round(origin[0]) - radius, round(origin[1]) - radius
+            under = later.crop((left, top, left + piece.width, top + piece.height))
+            extra = ImageChops.multiply(ImageChops.subtract(_disk_dilate(piece, radius, cancel), piece), under)
+            if not extra.histogram()[255]:
+                changed.append(unit)
+                continue
+            grown = _mask_contours(ImageChops.lighter(piece, extra), (origin[0] - radius, origin[1] - radius), scale, tolerance, cancel)
+            changed.append({**unit, "fill_path_mm": " ".join(stitchable._format_ring(r) for r in grown),
+                            "underlap_mm": UNDERLAP_MM} if grown else unit)
+        output.append(obj.model_copy(update={"reference_rings": type(rings)(changed)}))
+    return output
 
 
 def _apply_outline(obj, rings, outlined):

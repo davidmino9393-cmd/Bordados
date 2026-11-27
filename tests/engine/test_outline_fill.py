@@ -56,5 +56,33 @@ class OutlineFillTests(unittest.TestCase):
                              {r.get("geometry_role") for r in obj.reference_rings if not r["omitted"]}, obj.work_color)
 
 
+
+class UnderlapTests(unittest.TestCase):
+    """El Fortín: donde la mitad de color de una letra toca la mitad gris quedaba una línea de puntos sin hilo."""
+
+    def test_a_fill_goes_under_the_colour_sewn_after_it_and_never_onto_the_fabric(self):
+        from vectorize import reference_geometry as rg
+        image = Image.new("RGB", (400, 200), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((40, 40, 199, 159), fill=(220, 30, 30))
+        draw.rectangle((200, 40, 359, 159), fill=(40, 60, 200))
+        result = result_for(png(image), configuration=settings(20, 10, 2))
+        first, second = result.document.objects
+        grown = [r for r in first.reference_rings if not r["omitted"] and r.get("underlap_mm")]
+        self.assertTrue(grown, [r.get("technique") for r in first.reference_rings])
+        xs_of = lambda path: [x for _, outer, _ in rg._components(path) for x, _ in outer]
+        ys_of = lambda path: [y for _, outer, _ in rg._components(path) for _, y in outer]
+        xs, ys = xs_of(grown[0]["fill_path_mm"]), ys_of(grown[0]["fill_path_mm"])
+        own_x, own_y = xs_of(first.path_data_mm), ys_of(first.path_data_mm)
+        tolerance = 2 * abs(result.document.coordinates.source_px_to_mm[0])
+        if min(own_x) < min(xs_of(second.path_data_mm)):   # el primero es el de la izquierda: crece hacia la derecha
+            inward, outward = max(xs) - max(own_x), min(own_x) - min(xs)
+        else:                                               # el primero es el de la derecha: crece hacia la izquierda
+            inward, outward = min(own_x) - min(xs), max(xs) - max(own_x)
+        self.assertGreater(inward, rg.UNDERLAP_MM / 2)      # entra debajo del vecino
+        self.assertLess(outward, tolerance)                 # no crece hacia la tela
+        self.assertAlmostEqual(min(ys), min(own_y), delta=tolerance)
+        self.assertAlmostEqual(max(ys), max(own_y), delta=tolerance)
+
 if __name__ == "__main__":
     unittest.main()
