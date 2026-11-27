@@ -168,7 +168,8 @@ def _reference_attributes(index, spacing=REFERENCE_ROW_SPACING_MM, compensation=
         "inkstitch:auto_fill": "true", "inkstitch:row_spacing_mm": str(spacing),
         "inkstitch:angle": str(angle), "inkstitch:max_stitch_length_mm": "5.0",
         "inkstitch:fill_underlay": str(not micro).lower(),
-        "inkstitch:fill_underlay_row_spacing_mm": "5.0", "inkstitch:fill_underlay_inset_mm": "1.5",
+        # Sin refuerzo, su margen va en 0: Ink/Stitch avisa «Inset» si no puede aplicarlo aunque el refuerzo esté apagado.
+        "inkstitch:fill_underlay_row_spacing_mm": "5.0", "inkstitch:fill_underlay_inset_mm": "0" if micro else "1.5",
         "inkstitch:fill_underlay_max_stitch_length_mm": "5.0",
         "inkstitch:fill_underlay_angle": str((angle + 90) % 180),
         "inkstitch:pull_compensation_mm": str(compensation),
@@ -179,6 +180,10 @@ def _reference_attributes(index, spacing=REFERENCE_ROW_SPACING_MM, compensation=
 def _unit_attributes(index, unit):
     micro = unit.get("micro", False)
     technique = unit["technique"]
+    if unit.get("border_width_mm"):
+        # Relleno con borde: zigzag continuo; el ancho lo da el stroke-width del trazo (medido: 0,9 mm -> 0,9 mm).
+        return {"inkstitch:stroke_method": "zigzag_stitch", "inkstitch:zigzag_spacing_mm": "0.4",
+                "inkstitch:min_stitch_length_mm": str(REFERENCE_MIN_STITCH_MM)}
     if technique == "running":
         return {"inkstitch:stroke_method": "running_stitch",
                 "inkstitch:running_stitch_length_mm": str(unit.get("running_stitch_length_mm", 2.5)),
@@ -405,7 +410,7 @@ def to_reference_inkstitch_svg(result: VectorizeResult) -> bytes:
     for index, (obj, unit, unit_index) in enumerate(routed):
         technique = unit["technique"]
         stroke = technique in {"running", "satin"}
-        width = unit.get("local_width_mm", .2) if technique == "satin" else .2
+        width = unit.get("border_width_mm") or (unit.get("local_width_mm", .2) if technique == "satin" else .2)
         attributes = _unit_attributes(index, unit)
         following = routed[index + 1] if index + 1 < len(routed) else None
         connector = connectors.get(index)
@@ -421,7 +426,9 @@ def to_reference_inkstitch_svg(result: VectorizeResult) -> bytes:
             "d": unit["stitch_path_mm"] if stroke else unit["fill_path_mm"],
             "data-source-object-id": obj.object_id, "data-technique": technique,
             "data-source-ring-index": str(unit["ring_index"]),
-            "data-component": f"{obj.object_id}:{pieces[obj.object_id]['component_of'][unit_index]}",
+            # Un borde es su propio componente: el ruteo nativo no lo mezcla con corridos (auto_run lo pasaría a corrido).
+            "data-component": (f"{obj.object_id}:border:{unit_index}" if unit.get("border_width_mm") else
+                               f"{obj.object_id}:{pieces[obj.object_id]['component_of'][unit_index]}"),
             "data-local-width-mm": str(unit.get("local_width_mm", 0)),
             "style": (f"fill:none;stroke:{obj.work_color};stroke-width:{width}" if stroke else
                       f"fill:{obj.work_color};fill-rule:evenodd;stroke:none"), **attributes,

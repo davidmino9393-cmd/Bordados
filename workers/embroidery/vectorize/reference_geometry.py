@@ -10,7 +10,7 @@ import json
 
 from PIL import Image, ImageDraw, ImageChops, ImageFilter, ImageOps
 
-from . import stitchable, local_columns
+from . import stitchable, local_columns, outline_fill
 from .contours import signed_area
 from .thin_features import _opening, _window, _shift, PROVISIONAL_MIN_BORDABLE_WIDTH_MM
 from .types import check_cancel
@@ -524,11 +524,13 @@ def apply(document, cancel=None, settings=None):
     scale = abs(affine[0])
     objects, evidence = [], {}
     pages = _coloured_pages(document, scale, cancel)
+    outlined = outline_fill.plan(document, scale, (affine[4], affine[5]), stitchable.tolerance_for(document), cancel)
     for obj in document.objects:
         elastic = is_elastic(getattr(settings, "fabric_profile", None))
         pile = is_pile(getattr(settings, "fabric_profile", None))
         rings, stats = measure_object(obj, scale, stitchable.tolerance_for(document), cancel, (affine[4], affine[5]), elastic,
                                       _others(pages, obj.object_id), pile)
+        rings = _apply_outline(obj, rings, outlined)
         kept = [r for r in rings if not r["omitted"]]
         techniques = {r["technique"] for r in kept}
         technique = next(iter(techniques)) if len(techniques) == 1 else "fill"
@@ -549,7 +551,29 @@ def apply(document, cancel=None, settings=None):
                                   "minimum_target_mm_for_80pct_above_0.8mm": [
                                       document.page_bounds_mm.max_x_mm * stats.get("minimum_scale_for_80pct_above_0.8mm", 1),
                                       document.page_bounds_mm.max_y_mm * stats.get("minimum_scale_for_80pct_above_0.8mm", 1)]}
+    if outlined.borders:
+        # El borde se cose después de los rellenos que contornea: el hilo oscuro pasa al final.
+        objects.sort(key=lambda o: o.object_id == outlined.dark_object_id)
     return document.model_copy(update={"objects": tuple(objects)}), evidence
+
+
+def _apply_outline(obj, rings, outlined):
+    """Relleno con borde: la pieza contorneada pasa a un relleno ensanchado y el objeto oscuro, a bordes de ancho parejo."""
+    fills = outlined.fills.get(obj.object_id, {})
+    consumed = outlined.consumed.get(obj.object_id, set())
+    if not (fills or consumed or (obj.object_id == outlined.dark_object_id and outlined.borders)):
+        return rings
+    rings = list(rings)
+    if fills:
+        known = {r["ring_index"]: (r["width"], r["area_mm2"]) for r in rings}
+        rings = [r for r in rings if r["ring_index"] not in fills] + [
+            outline_fill.fill_unit(i, f["rings"], f["width_mm"], *known.get(i, ({}, 0.)), f["narrow"]) for i, f in fills.items()]
+    if consumed:
+        rings = [dict(r, omitted=outline_fill.COVERED) if r["ring_index"] in consumed and not r["omitted"] else r for r in rings]
+    if obj.object_id == outlined.dark_object_id:
+        rings += [outline_fill.border_unit(outline_fill.BORDER_INDEX_FROM + n, ring, width, f"{source}:{index}")
+                  for n, (ring, width, source, index) in enumerate(outlined.borders)]
+    return rings
 
 
 def groups(obj, rings):

@@ -176,7 +176,8 @@ def _fill_plan(fills, strokes, lines, units, inside):
 
 def plan(obj, units, scale, grid_origin, pull_compensation_mm, cancel=None):
     """Components, verified bridges and fill sequence for one colour object."""
-    kept = [i for i, unit in enumerate(units) if not unit["omitted"]]
+    # Un borde de relleno con borde no sale de un anillo del objeto: es su propio componente (outline_fill).
+    kept = [i for i, unit in enumerate(units) if not unit["omitted"] and not unit.get("border_width_mm")]
     if not kept:
         return {"component_of": {}, "bridges": [], "fill_order": {}, "fill_exits": {},
                 "evidence": {"components": 0, "pieces_before": 0, "pieces_after": 0}}
