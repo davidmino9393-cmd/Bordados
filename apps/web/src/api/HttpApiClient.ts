@@ -122,6 +122,7 @@ export function createHttpApiClient(config: HttpClientConfig = {}): ApiClient {
     createJob: (projectId, body, key) => request('POST', `/projects/${id(projectId)}/jobs`, { key, body }),
     getJob: (jobId) => request('GET', `/jobs/${id(jobId)}`),
     getArtifacts: (jobId) => request('GET', `/jobs/${id(jobId)}/artifacts`),
+    getThreads: (jobId) => request('GET', `/jobs/${id(jobId)}/threads`),
     cancelJob: (jobId, key) =>
       request('POST', `/jobs/${id(jobId)}/cancel`, { key, body: { schema_version: '0.1' } }),
     // H2: forma confirmada por OpenCode; falta incorporarla a OpenAPI/contracts. La web solo las usa con un

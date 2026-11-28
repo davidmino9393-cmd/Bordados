@@ -182,6 +182,24 @@ class ApiTests(unittest.TestCase):
     def artifacts(self, job_id):
         return self.json_request("GET", f"/api/v1/jobs/{job_id}/artifacts")
 
+    def test_the_threads_of_the_written_jef_are_listed_block_by_block(self):
+        """Hilos a cargar: número y nombre Janome de cada bloque del JEF escrito, con sus puntadas."""
+        project_id, asset_id, revision_id = self.setup_project(svg())
+        _, job, _ = self.create_job(project_id, asset_id, revision_id)
+        status, _, early = self.json_request("GET", f"/api/v1/jobs/{job['job_id']}/threads")
+        if status != 200:
+            self.assertEqual((status, early["code"]), (409, "ARTIFACTS_UNAVAILABLE"))
+        done = self.wait_job(project_id, job["job_id"], {"needs_review", "ready_for_sewout", "failed"})
+        status, _, sheet = self.json_request("GET", f"/api/v1/jobs/{job['job_id']}/threads")
+        if done["status"] == "failed":
+            self.assertEqual(status, 409)
+            return
+        self.assertEqual(status, 200, sheet)
+        self.assertEqual(sheet["schema_version"], "0.1-threads")
+        self.assertTrue(sheet["threads"])
+        self.assertEqual([t["block"] for t in sheet["threads"]], list(range(1, len(sheet["threads"]) + 1)))
+        self.assertTrue(all(t["hex"].startswith("#") and t["stitches"] >= 0 for t in sheet["threads"]))
+
     def test_artifact_states_and_download(self):
         project_id, asset_id, revision_id = self.setup_project(svg("FAKE_SLEEP"))
         status, first, _ = self.create_job(project_id, asset_id, revision_id)

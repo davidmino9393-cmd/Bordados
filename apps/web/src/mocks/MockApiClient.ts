@@ -271,6 +271,17 @@ export function createMockApiClient(options: MockOptions = {}): ApiClient {
     async getJob(jobId) {
       return view(requireJob(jobId));
     },
+    async getThreads(jobId) {
+      // SIMULADO: tres bloques fijos; el servidor real los lee del JEF escrito.
+      return {
+        schema_version: '0.1-threads', job_id: jobId, chart: 'Janome (simulado)', tiny_below_stitches: 30,
+        threads: [
+          { block: 1, janome_number: '275', name: 'Canary Yellow', hex: '#ffe505', stitches: 3072, tiny: false },
+          { block: 2, janome_number: '225', name: 'Red', hex: '#ff0000', stitches: 1210, tiny: false },
+          { block: 3, janome_number: '002', name: 'Black', hex: '#000000', stitches: 4980, tiny: false },
+        ],
+      };
+    },
     async getArtifacts(jobId): Promise<AuthorizedArtifactManifest> {
       const manifest = view(requireJob(jobId)).artifact_manifest;
       if (!manifest) throw problem(ErrorCode.ArtifactsUnavailable);

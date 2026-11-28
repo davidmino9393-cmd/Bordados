@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ThreadsPanel } from './ThreadsPanel';
 import { useApi } from '../../api/ApiProvider';
 import type { JobResponse } from '../../contracts/job';
 import type { SourceAsset } from '../../contracts/project';
@@ -59,6 +60,7 @@ export function JobFiles({ job, asset, onJobChanged, showIssues = true }: JobFil
         <>
           <ComparePanel asset={asset} artifacts={guarded.artifacts} />
           {guarded.metrics && <MetricsPanel metrics={guarded.metrics} />}
+          <ThreadsPanel jobId={job.job_id} />
           {showIssues && <IssuesList issues={job.diagnostics ?? []} />}
           <ArtifactsPanel artifacts={guarded.artifacts} hadMismatch={guarded.hadMismatch} refresh={refresh} />
         </>

@@ -220,6 +220,13 @@ export const es = {
     variantOf: 'Derivado de otro trabajo',
     open: 'Abrir',
   },
+  threads: {
+    title: 'Hilos a cargar',
+    intro: 'En el orden en que la máquina los pide. El número es el de la carta Janome que guarda el JEF.',
+    line: (number: string | null, name: string | null) => `Janome ${number ?? 's/n'} · ${name ?? 'sin nombre'}`,
+    stitches: (n: number) => `${n.toLocaleString('es-AR')} puntadas`,
+    tiny: 'casi sin puntadas: revisá si hace falta este cambio de hilo',
+  },
   progress: {
     title: 'Progreso',
     estimate: (s: number) => `Tiempo restante estimado: unos ${s} s (es una estimación).`,

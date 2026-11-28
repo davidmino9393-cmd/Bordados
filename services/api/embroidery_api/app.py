@@ -35,6 +35,7 @@ from .downloads import ASSET_SCOPE, DownloadSigner, archived_vector
 from .errors import ApiProblem
 from .input_convert import ORIGINAL_SUFFIX, ConversionRefused, normalize_upload
 from .inscriptions import InscriptionConfirmation, ReaderUnavailable, report as inscription_report, timed_detect, unavailable as inscriptions_unavailable
+from .threads import read_threads
 from .legibility import check as check_legibility, prepare as prepare_legibility
 from .profiles import load_profiles, validate_settings
 from .runner import FIT_SVG_TO_TARGET, JobRunner, continuation_stages, initial_stages, raster_stages, unanalyzed_raster_stages
@@ -730,6 +731,19 @@ def create_app(config: ApiConfig, analysis_providers=None, inscription_detector=
         document["artifacts"] = artifacts
         manifest = AuthorizedArtifactManifest.model_validate(document)
         return JSONResponse(manifest.model_dump(mode="json"))
+
+    @api.get("/jobs/{id}/threads")
+    def get_job_threads(id: str):
+        """CAMBIO PROPUESTO (fuera de OpenAPI v0.1): los hilos Janome que pide el JEF escrito, bloque por bloque."""
+        job = owned("job", id)
+        body = JobResponse.model_validate(job["body"])
+        if body.status not in ARTIFACT_STATES or body.artifact_manifest is None:
+            raise ApiProblem("ARTIFACTS_UNAVAILABLE", "Los artefactos todavía no están disponibles para este trabajo.")
+        jef = next((a for a in body.artifact_manifest.artifacts if a.kind == "jef"), None)
+        path = job["private"].get("artifact_paths", {}).get(jef.artifact_id) if jef else None
+        if not path or not Path(path).is_file():
+            raise ApiProblem("ARTIFACTS_UNAVAILABLE", "Este trabajo no tiene un JEF para leer los hilos.")
+        return JSONResponse(read_threads(body.job_id, path).model_dump(mode="json"))
 
     @api.post("/jobs/{id}/cancel")
     def cancel_job(

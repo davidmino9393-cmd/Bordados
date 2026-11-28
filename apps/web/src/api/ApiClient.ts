@@ -1,4 +1,5 @@
 import type { AnalysisDecision, AnalysisSpec } from '../contracts/analysis';
+import type { ThreadSheet } from '../contracts/threads';
 import type { AuthorizedArtifactManifest } from '../contracts/artifacts';
 import type { JobCreate, JobResponse } from '../contracts/job';
 import type { ConfirmedInscription, InscriptionReport, InscriptionSizeQuery } from '../contracts/inscriptions';
@@ -84,6 +85,8 @@ export interface ApiClient {
   getJob(jobId: string): Promise<JobResponse>;
   /** Siempre emite URLs nuevas (vencen en 300 s). */
   getArtifacts(jobId: string): Promise<AuthorizedArtifactManifest>;
+  /** CAMBIO PROPUESTO (fuera de OpenAPI v0.1): hilos Janome del JEF escrito. */
+  getThreads(jobId: string): Promise<ThreadSheet>;
   /** 202: solo registra la solicitud; el estado `cancelled` lo publica el servidor. */
   cancelJob(jobId: string, idempotencyKey?: string): Promise<JobResponse>;
   /**
