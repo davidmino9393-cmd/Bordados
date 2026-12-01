@@ -84,5 +84,35 @@ class UnderlapTests(unittest.TestCase):
         self.assertAlmostEqual(min(ys), min(own_y), delta=tolerance)
         self.assertAlmostEqual(max(ys), max(own_y), delta=tolerance)
 
+
+class TinyThreadTests(unittest.TestCase):
+    """Floricienta: un halo azul quedó con 10 puntadas (0,85 mm² cosidos) y ocupaba un cambio de hilo entero.
+
+    El objeto mide más de 2 mm² (la regla vieja no lo toma): lo que queda chico es lo que se cose después de que el
+    relleno con borde lo cubre. La regla mira lo cosido, no el área del objeto.
+    """
+
+    class Obj:
+        def __init__(self, object_id, units):
+            self.object_id, self.reference_rings = object_id, tuple(units)
+
+        def model_copy(self, update):
+            copy = TinyThreadTests.Obj(self.object_id, update.get("reference_rings", self.reference_rings))
+            return copy
+
+    def test_a_colour_that_barely_stitches_does_not_take_a_thread_change(self):
+        from vectorize import reference_geometry as rg
+        halo = self.Obj("halo", [{"technique": "running", "omitted": None, "length_mm": 2.0, "local_width_mm": .4},
+                                 {"technique": "fill", "omitted": "covered_by_outline_border", "area_mm2": 40.0}])
+        red = self.Obj("red", [{"technique": "fill", "omitted": None, "area_mm2": 60.0}])
+        out = {o.object_id: o for o in rg._drop_tiny_threads([halo, red])}
+        self.assertEqual([u["omitted"] for u in out["halo"].reference_rings], [rg.TINY_THREAD, "covered_by_outline_border"])
+        self.assertEqual([u["omitted"] for u in out["red"].reference_rings], [None])
+
+    def test_a_single_colour_design_is_never_dropped(self):
+        from vectorize import reference_geometry as rg
+        only = self.Obj("only", [{"technique": "running", "omitted": None, "length_mm": 1.0, "local_width_mm": .4}])
+        self.assertEqual(rg._drop_tiny_threads([only])[0].reference_rings[0]["omitted"], None)
+
 if __name__ == "__main__":
     unittest.main()

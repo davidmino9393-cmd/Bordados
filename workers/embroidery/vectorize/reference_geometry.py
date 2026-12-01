@@ -32,6 +32,10 @@ SEAM_CONTACT_SHARE = 0.5
 # Solapamiento (Wilcom «overlap»): un relleno se mete esto por debajo de los colores que se cosen después, nunca hacia la
 # tela. Sin esto queda una línea de puntos sin hilo donde dos colores se tocan (El Fortín: mitad de color y mitad gris).
 UNDERLAP_MM = 0.3
+# Un hilo que en todo el diseño cubre menos que esto (Floricienta: un halo azul de 10 puntadas, 0,85 mm²) no justifica
+# un cambio de hilo: no se cose y queda declarado. Cualquier color real de los logos probados pasa los 20 mm².
+MIN_THREAD_AREA_MM2 = 2.0
+TINY_THREAD = "tiny_thread_block"
 NARROW_ROW_SPACING_MM = 0.35
 WIDE_ROW_SPACING_MM = 0.35
 MAX_COMPENSATION_MM = 0.25
@@ -558,7 +562,28 @@ def apply(document, cancel=None, settings=None):
         # El borde se cose después de los rellenos que contornea: el hilo oscuro pasa al final.
         objects.sort(key=lambda o: o.object_id == outlined.dark_object_id)
     objects = _underlap(objects, pages, scale, (affine[4], affine[5]), stitchable.tolerance_for(document), cancel)
+    objects = _drop_tiny_threads(objects)
     return document.model_copy(update={"objects": tuple(objects)}), evidence
+
+
+def _stitched_area(units):
+    return sum((u.get("area_mm2") or 0) if u["technique"] == "fill" else
+               (u.get("length_mm") or 0) * max(u.get("local_width_mm") or .4, .4) for u in units)
+
+
+def _drop_tiny_threads(objects):
+    """Un color que casi no se cose (un halo de antialias) no ocupa un cambio de hilo, si hay otros colores."""
+    kept = {o.object_id: [u for u in o.reference_rings if not u["omitted"]] for o in objects}
+    if sum(1 for units in kept.values() if units) < 2:
+        return objects
+    output = []
+    for obj in objects:
+        units = kept[obj.object_id]
+        if units and _stitched_area(units) < MIN_THREAD_AREA_MM2:
+            rings = type(obj.reference_rings)(dict(u, omitted=TINY_THREAD) if not u["omitted"] else u for u in obj.reference_rings)
+            obj = obj.model_copy(update={"reference_rings": rings, "stitch_path_mm": None})
+        output.append(obj)
+    return output
 
 
 def _underlap(objects, pages, scale, grid_origin, tolerance, cancel):
