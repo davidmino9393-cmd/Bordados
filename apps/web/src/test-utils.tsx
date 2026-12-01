@@ -51,6 +51,10 @@ export async function generateFrom(user: ReturnType<typeof setupUser>, file: Fil
   await user.click(screen.getByRole('button', { name: 'Crear proyecto' }));
   const input = await screen.findByLabelText('Elegir archivo');
   await user.upload(input, file);
+  // Una imagen de píxeles pasa por el paso de recorte: acá se sube tal cual.
+  if (file.type !== 'image/svg+xml' && file.type.startsWith('image/')) {
+    await user.click(await screen.findByRole('button', { name: 'Subir la imagen tal cual' }));
+  }
   await screen.findByText(new RegExp(`${file.name.replace('.', '\\.')} · `));
   await user.click(screen.getByRole('button', { name: 'Generar bordado' }));
   await screen.findByRole('heading', { name: 'Generación del bordado' });

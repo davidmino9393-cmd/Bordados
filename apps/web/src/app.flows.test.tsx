@@ -21,6 +21,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Una imagen de píxeles pasa por el paso de recorte: en estas pruebas se sube tal cual. */
+async function uploadAsIs(
+  user: { upload: (el: HTMLElement, file: File) => Promise<void>; click: (el: Element) => Promise<void> },
+  input: HTMLElement,
+  file: File,
+) {
+  await user.upload(input, file);
+  await user.click(await screen.findByRole('button', { name: 'Subir la imagen tal cual' }));
+}
+
 describe('recorrido principal (cliente SIMULADO)', () => {
   it('muestra el aviso de datos simulados', () => {
     renderApp();
@@ -248,7 +258,7 @@ describe('recorrido principal (cliente SIMULADO)', () => {
     renderApp(client);
     await user.type(screen.getByLabelText('Nombre del proyecto'), 'P');
     await user.click(screen.getByRole('button', { name: 'Crear proyecto' }));
-    await user.upload(await screen.findByLabelText('Elegir archivo'), pngFile('logo.png'));
+    await uploadAsIs(user, await screen.findByLabelText('Elegir archivo'), pngFile('logo.png'));
     await screen.findByAltText('Imagen original: logo.png');
 
     expect(screen.queryByLabelText('Ancho máximo (mm)')).not.toBeInTheDocument();
@@ -269,7 +279,7 @@ describe('recorrido principal (cliente SIMULADO)', () => {
     renderApp(client);
     await user.type(screen.getByLabelText('Nombre del proyecto'), 'P');
     await user.click(screen.getByRole('button', { name: 'Crear proyecto' }));
-    await user.upload(await screen.findByLabelText('Elegir archivo'), pngFile('logo.png'));
+    await uploadAsIs(user, await screen.findByLabelText('Elegir archivo'), pngFile('logo.png'));
     await screen.findByAltText('Imagen original: logo.png');
 
     await user.selectOptions(screen.getByLabelText('Bastidor'), 'Bastidor chico (SIMULADO)');
@@ -287,7 +297,7 @@ describe('recorrido principal (cliente SIMULADO)', () => {
     renderApp(createMockApiClient({ ollamaAvailable: false }));
     await user.type(screen.getByLabelText('Nombre del proyecto'), 'P');
     await user.click(screen.getByRole('button', { name: 'Crear proyecto' }));
-    await user.upload(await screen.findByLabelText('Elegir archivo'), pngFile('logo.png'));
+    await uploadAsIs(user, await screen.findByLabelText('Elegir archivo'), pngFile('logo.png'));
     await screen.findByAltText('Imagen original: logo.png');
     expect(screen.getByRole('radio', { name: /Ollama/ })).toBeDisabled();
     expect(screen.getByText(/No se usará otro proveedor/)).toBeInTheDocument();
@@ -332,7 +342,7 @@ describe('accesibilidad', () => {
     await user.click(screen.getByRole('button', { name: 'Crear proyecto' }));
     await screen.findByLabelText('Elegir archivo');
     expect(document.title).toBe('Mi logo · Bordados con IA');
-    await user.upload(screen.getByLabelText('Elegir archivo'), pngFile('logo.png'));
+    await uploadAsIs(user, screen.getByLabelText('Elegir archivo'), pngFile('logo.png'));
     await screen.findByAltText('Imagen original: logo.png');
     await user.click(screen.getByRole('button', { name: 'Generar bordado' }));
     await screen.findByRole('heading', { name: 'Generación del bordado' });
@@ -772,7 +782,7 @@ describe('H2: imágenes y análisis visual (SIMULADO, operaciones propuestas)', 
     renderApp();
     const input = await openProject(user);
 
-    await user.upload(input, pngFile('logo.png'));
+    await uploadAsIs(user, input, pngFile('logo.png'));
     await screen.findByText(/logo\.png · /);
     expect(screen.getByText('Imagen para analizar')).toBeInTheDocument();
     expect(screen.getByText('Función experimental')).toBeInTheDocument();
@@ -796,7 +806,7 @@ describe('H2: imágenes y análisis visual (SIMULADO, operaciones propuestas)', 
     renderApp({ ...base, async getProfiles() { return { ...(await base.getProfiles()), providers: [] }; } });
     const input = await openProject(user);
 
-    await user.upload(input, pngFile('logo.png'));
+    await uploadAsIs(user, input, pngFile('logo.png'));
     await screen.findByText(/logo\.png · /);
     expect(screen.getByText(/no tiene proveedores de IA disponibles/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Sin análisis de IA' })).toBeChecked();
@@ -814,7 +824,7 @@ describe('H2: imágenes y análisis visual (SIMULADO, operaciones propuestas)', 
     renderApp(client);
     const input = await openProject(user);
 
-    await user.upload(input, pngFile('logo-analisis.png'));
+    await uploadAsIs(user, input, pngFile('logo-analisis.png'));
     await screen.findByText(/logo-analisis\.png · /);
     await user.click(screen.getByRole('radio', { name: 'Sin análisis de IA' }));
     await user.click(screen.getByRole('button', { name: 'Generar bordado' }));

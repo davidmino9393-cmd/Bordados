@@ -9,6 +9,7 @@ import { Notice, NoticeTone } from '../../shared/components/Notice';
 import { errorMessage } from '../../shared/hooks/useAsync';
 import { formatMegabytes } from '../../shared/utils/format';
 import { AssetKindNotice } from './AssetKindNotice';
+import { CropStep } from './CropStep';
 import { newIdempotencyKey } from '../../shared/utils/idempotency';
 
 interface UploadPanelProps {
@@ -29,14 +30,11 @@ export function UploadPanel({ projectId, limits, assets, selected, onSelect, onU
   const api = useApi();
   const [error, setError] = useState<string>();
   const [uploading, setUploading] = useState(false);
+  const [pending, setPending] = useState<File>();
   const maxMb = formatMegabytes(limits.max_bytes);
 
-  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  const upload = async (file: File) => {
     setError(undefined);
-    // Validación local solo como ayuda: la autoridad es el backend.
-    if (!(limits.accepted_mime_types as string[]).includes(file.type)) return setError(es.upload.wrongType);
     if (file.size > limits.max_bytes) return setError(es.upload.tooBig(maxMb));
     setUploading(true);
     try {
@@ -45,7 +43,21 @@ export function UploadPanel({ projectId, limits, assets, selected, onSelect, onU
       setError(errorMessage(e));
     } finally {
       setUploading(false);
+      setPending(undefined);
     }
+  };
+
+  const handleFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setError(undefined);
+    // Validación local solo como ayuda: la autoridad es el backend.
+    if (!(limits.accepted_mime_types as string[]).includes(file.type)) return setError(es.upload.wrongType);
+    if (file.size > limits.max_bytes) return setError(es.upload.tooBig(maxMb));
+    // Una imagen de píxeles pasa primero por el recorte (un boceto suele traer la prenda y el fondo); un SVG sube directo.
+    if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') return setPending(file);
+    void upload(file);
   };
 
   const originalUrl = selected?.original_download?.url;
@@ -56,6 +68,7 @@ export function UploadPanel({ projectId, limits, assets, selected, onSelect, onU
         <Field label={es.upload.choose} hint={es.upload.hint(typeNames(limits.accepted_mime_types), maxMb)}>
           <input type="file" accept={limits.accepted_mime_types.join(',')} onChange={handleFile} disabled={uploading} />
         </Field>
+        {pending && <CropStep file={pending} busy={uploading} onUpload={upload} onCancel={() => setPending(undefined)} />}
         {uploading && <p role="status">{es.upload.uploading}</p>}
         {error && <Notice tone={NoticeTone.Error}>{error}</Notice>}
         {assets.length > 1 && (
