@@ -324,6 +324,14 @@ class RunningToleranceTests(unittest.TestCase):
         self.assertTrue(running)
         self.assertEqual({p.get(INKSTITCH + "running_stitch_tolerance_mm") for p in running}, {"0.05"})
 
+    def test_a_line_wider_than_one_thread_is_stitched_as_a_triple_run(self):
+        """Guía, «Delineados fuertes sin satín»: pespunte frijol para líneas de 0,5 mm o más; las más finas, simples."""
+        from vectorize.inkstitch import _unit_attributes, BEAN_FROM_WIDTH_MM
+        wide = _unit_attributes(0, {"technique": "running", "local_width_mm": BEAN_FROM_WIDTH_MM})
+        thin = _unit_attributes(0, {"technique": "running", "local_width_mm": .3})
+        self.assertEqual(wide.get("inkstitch:bean_stitch_repeats"), "1")
+        self.assertNotIn("inkstitch:bean_stitch_repeats", thin)
+
     def test_every_stitched_unit_asks_for_a_minimum_stitch_and_tiny_runs_are_dropped(self):
         """El Fortín: 6,7 % de puntadas bajo 0,3 mm; 175 corridos enteros más cortos que eso."""
         root = ET.fromstring(to_reference_inkstitch_svg(stroke(.5)))

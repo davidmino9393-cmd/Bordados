@@ -128,6 +128,10 @@ REFERENCE_RUNNING_TOLERANCE_MM = 0.05
 # Puntada más corta que Ink/Stitch deja en corrido, satén y relleno (las fuentes de Ink/Stitch usan 0,2-0,3 mm). Las más
 # cortas suman pinchazos sin cubrir y pueden cortar el hilo; El Fortín tenía el 6,7 % por debajo de 0,3 mm.
 REFERENCE_MIN_STITCH_MM = 0.3
+# Guía, matriz 7 «Delineados fuertes sin satín»: pespunte frijol (cada puntada ida, vuelta, ida). Una línea del dibujo de
+# 0,5 mm o más cosida con un solo hilo (0,4 mm) sale más fina que el dibujo; las más finas siguen simples.
+BEAN_FROM_WIDTH_MM = 0.5
+BEAN_REPEATS = 1
 REFERENCE_ANGLES_DEG = (45, 135, 0, 90)  # ángulos alternados por objeto: filas paralelas entre colores vecinos se notan más
 REFERENCE_NOTICE = (
     "Los parámetros siguen la guía de digitalización de Ink/Stitch y las técnicas se derivan del ancho local; "
@@ -185,10 +189,13 @@ def _unit_attributes(index, unit):
         return {"inkstitch:stroke_method": "zigzag_stitch", "inkstitch:zigzag_spacing_mm": "0.4",
                 "inkstitch:min_stitch_length_mm": str(REFERENCE_MIN_STITCH_MM)}
     if technique == "running":
-        return {"inkstitch:stroke_method": "running_stitch",
-                "inkstitch:running_stitch_length_mm": str(unit.get("running_stitch_length_mm", 2.5)),
-                "inkstitch:running_stitch_tolerance_mm": str(REFERENCE_RUNNING_TOLERANCE_MM),
-                "inkstitch:min_stitch_length_mm": str(REFERENCE_MIN_STITCH_MM)}
+        attributes = {"inkstitch:stroke_method": "running_stitch",
+                      "inkstitch:running_stitch_length_mm": str(unit.get("running_stitch_length_mm", 2.5)),
+                      "inkstitch:running_stitch_tolerance_mm": str(REFERENCE_RUNNING_TOLERANCE_MM),
+                      "inkstitch:min_stitch_length_mm": str(REFERENCE_MIN_STITCH_MM)}
+        if (unit.get("local_width_mm") or 0) >= BEAN_FROM_WIDTH_MM:
+            attributes["inkstitch:bean_stitch_repeats"] = str(BEAN_REPEATS)
+        return attributes
     if technique == "satin":
         return {"inkstitch:satin_column": "true",
                 "inkstitch:zigzag_spacing_mm": str(unit.get("row_spacing_mm") or (.55 if micro else .4)),
