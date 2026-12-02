@@ -149,6 +149,21 @@ class ReferenceAdapterTests(unittest.TestCase):
         self.assertEqual(len(angles), 2)
         self.assertEqual(len(set(angles)), 2)
 
+    def test_touching_fills_never_share_an_angle_and_isolated_ones_keep_theirs(self):
+        """Guía 2.4: zonas que se tocan con el mismo ángulo se funden. Antes el ángulo salía solo del orden (índice % 4)."""
+        from vectorize.inkstitch import _fill_angles, _touching_fills
+
+        def fill(x, y, side=10.0):
+            ring = [(x, y), (x + side, y), (x + side, y + side), (x, y + side)]
+            return (None, {"technique": "tatami", "fill_path_mm": stitchable._format_ring(ring)}, 0)
+
+        # 0 y 4 se solapan 0,3 mm (el solape entre colores); 1, 2 y 3 están lejos; 5 queda a 2 mm de 3.
+        routed = [fill(0, 0), fill(100, 0), fill(200, 0), fill(300, 0), fill(9.7, 0), fill(312, 0)]
+        self.assertEqual(_touching_fills(routed), {0: {4}, 1: set(), 2: set(), 3: set(), 4: {0}, 5: set()})
+        angles = _fill_angles(routed)
+        self.assertNotEqual(angles[0], angles[4])
+        self.assertEqual([angles[i] for i in (0, 1, 2, 3, 5)], [REFERENCE_ANGLES_DEG[i % 4] for i in (0, 1, 2, 3, 5)])
+
     def test_only_the_parameter_notice_is_rewritten_and_the_thin_feature_evidence_survives(self):
         value = sample_result()
         issues = reference_issues(value)

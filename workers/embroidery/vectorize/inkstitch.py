@@ -133,6 +133,9 @@ REFERENCE_MIN_STITCH_MM = 0.3
 BEAN_FROM_WIDTH_MM = 0.5
 BEAN_REPEATS = 1
 REFERENCE_ANGLES_DEG = (45, 135, 0, 90)  # ángulos alternados por objeto: filas paralelas entre colores vecinos se notan más
+# Guía 2.4: dos rellenos que se tocan no comparten ángulo (se fundirían en una masa plana). Se tocan si sus bordes quedan a
+# esta distancia o menos; el solape entre colores (0,3 mm) ya los hace superponerse.
+FILL_CONTACT_MM = 0.5
 REFERENCE_NOTICE = (
     "Los parámetros siguen la guía de digitalización de Ink/Stitch y las técnicas se derivan del ancho local; "
     "son una referencia sin calibración ni aprobación física para esta tela."
@@ -166,8 +169,9 @@ def reference_parameters():
     }
 
 
-def _reference_attributes(index, spacing=REFERENCE_ROW_SPACING_MM, compensation=REFERENCE_PULL_COMPENSATION_MM, micro=False):
-    angle = REFERENCE_ANGLES_DEG[index % len(REFERENCE_ANGLES_DEG)]
+def _reference_attributes(index, spacing=REFERENCE_ROW_SPACING_MM, compensation=REFERENCE_PULL_COMPENSATION_MM, micro=False,
+                          angle=None):
+    angle = REFERENCE_ANGLES_DEG[index % len(REFERENCE_ANGLES_DEG)] if angle is None else angle
     return {
         "inkstitch:auto_fill": "true", "inkstitch:row_spacing_mm": str(spacing),
         "inkstitch:angle": str(angle), "inkstitch:max_stitch_length_mm": "5.0",
@@ -181,7 +185,53 @@ def _reference_attributes(index, spacing=REFERENCE_ROW_SPACING_MM, compensation=
     }
 
 
-def _unit_attributes(index, unit):
+def _is_fill(unit):
+    return not unit.get("border_width_mm") and unit["technique"] not in {"running", "satin"} and bool(unit.get("fill_path_mm"))
+
+
+def _boundary_segments(unit):
+    for part in stitchable._SUBPATH.findall(unit["fill_path_mm"]):
+        ring = stitchable._points(part)
+        yield from zip(ring, ring[1:] + ring[:1])
+
+
+def _touching_fills(routed, reach=FILL_CONTACT_MM):
+    """{índice: índices de los rellenos cuyo borde queda a `reach` mm o menos}. Grilla de celdas para no comparar todo con todo;
+    los bordes se muestrean cada `reach`, así dos bordes que se cruzan también cuentan."""
+    cell, grid, fills = 4 * reach, {}, {}
+    for index, (_obj, unit, _unit_index) in enumerate(routed):
+        if _is_fill(unit):
+            fills[index] = list(_boundary_segments(unit))
+    for index, segments in fills.items():
+        for a, b in segments:
+            for cx in range(math.floor((min(a[0], b[0]) - reach) / cell), math.floor((max(a[0], b[0]) + reach) / cell) + 1):
+                for cy in range(math.floor((min(a[1], b[1]) - reach) / cell), math.floor((max(a[1], b[1]) + reach) / cell) + 1):
+                    grid.setdefault((cx, cy), []).append((index, a, b))
+    touching = {index: set() for index in fills}
+    for index, segments in fills.items():
+        for a, b in segments:
+            steps = max(1, math.ceil(math.dist(a, b) / reach))
+            for k in range(steps + 1):
+                point = (a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps)
+                for other, start, end in grid.get((math.floor(point[0] / cell), math.floor(point[1] / cell)), ()):
+                    if other != index and other not in touching[index] and stitchable._distance_squared(point, start, end) <= reach ** 2:
+                        touching[index].add(other)
+                        touching[other].add(index)
+    return touching
+
+
+def _fill_angles(routed):
+    """Ángulo de cada relleno: el de siempre (por orden) salvo que un relleno que lo toca ya lo use; entonces el siguiente libre."""
+    angles = {}
+    for index, neighbours in sorted(_touching_fills(routed).items()):
+        taken = {angles[other] for other in neighbours if other in angles}
+        start = index % len(REFERENCE_ANGLES_DEG)
+        order = REFERENCE_ANGLES_DEG[start:] + REFERENCE_ANGLES_DEG[:start]
+        angles[index] = next((angle for angle in order if angle not in taken), order[0])
+    return angles
+
+
+def _unit_attributes(index, unit, angle=None):
     micro = unit.get("micro", False)
     technique = unit["technique"]
     if unit.get("border_width_mm"):
@@ -207,7 +257,7 @@ def _unit_attributes(index, unit):
                 "inkstitch:fill_underlay": "false",
                 "inkstitch:pull_compensation_mm": str(unit["pull_compensation_mm"]),
                 "inkstitch:min_stitch_length_mm": str(REFERENCE_MIN_STITCH_MM)}
-    return _reference_attributes(index, unit["row_spacing_mm"], unit["pull_compensation_mm"], micro)
+    return _reference_attributes(index, unit["row_spacing_mm"], unit["pull_compensation_mm"], micro, angle)
 
 
 def _nearest_route(document, rings_by_object):
@@ -414,11 +464,12 @@ def to_reference_inkstitch_svg(result: VectorizeResult) -> bytes:
         "source_issues": [issue.model_dump(mode="json") for issue in result.issues],
     }, ensure_ascii=False, sort_keys=True)
     nodes = {}
+    fill_angles = _fill_angles(routed)
     for index, (obj, unit, unit_index) in enumerate(routed):
         technique = unit["technique"]
         stroke = technique in {"running", "satin"}
         width = unit.get("border_width_mm") or (unit.get("local_width_mm", .2) if technique == "satin" else .2)
-        attributes = _unit_attributes(index, unit)
+        attributes = _unit_attributes(index, unit, fill_angles.get(index))
         following = routed[index + 1] if index + 1 < len(routed) else None
         connector = connectors.get(index)
         # A shared endpoint of two running paths needs no jump or cut. Other
