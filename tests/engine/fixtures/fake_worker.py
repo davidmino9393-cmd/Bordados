@@ -7,8 +7,7 @@ import shutil
 import time
 
 
-ROOT = Path(__file__).resolve().parents[3]
-EVIDENCE = ROOT / "workers" / "embroidery" / "evidence" / "cli-main-final"
+EVIDENCE = Path(__file__).resolve().parent / "cli-main-final"  # salida real del worker (antes en workers/embroidery/evidence)
 ARTIFACTS = ("output.jef", "preview.png", "raw-commands.json")
 
 
