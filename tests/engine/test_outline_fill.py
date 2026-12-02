@@ -114,5 +114,20 @@ class TinyThreadTests(unittest.TestCase):
         only = self.Obj("only", [{"technique": "running", "omitted": None, "length_mm": 1.0, "local_width_mm": .4}])
         self.assertEqual(rg._drop_tiny_threads([only])[0].reference_rings[0]["omitted"], None)
 
+
+class SmoothingTests(unittest.TestCase):
+    def test_a_pixel_staircase_is_smoothed_without_growing_or_crossing(self):
+        """Floricienta (0,28 mm/px): el contorno calcado sale escalonado y la puntada copiaba el escalón."""
+        import math
+        stairs = [(0., 0.)] + [(i * .28 + d, i * .28 + e) for i in range(1, 10) for d, e in ((0, -.28), (0, 0))] + [(2.8, 2.8), (0., 2.8)]
+        smooth = outline_fill.smooth(stairs)
+        self.assertTrue(len(smooth) > len(stairs))
+        area = lambda r: abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:] + r[:1]))) / 2
+        self.assertAlmostEqual(area(smooth), area(stairs), delta=.1 * area(stairs))
+        turns = lambda r: sum(1 for a, b, c in zip(r, r[1:] + r[:1], r[2:] + r[:2])
+                              if abs(math.atan2(c[1] - b[1], c[0] - b[0]) - math.atan2(b[1] - a[1], b[0] - a[0])) > math.radians(60))
+        self.assertLess(turns(smooth), turns(stairs))  # menos quiebres bruscos
+
+
 if __name__ == "__main__":
     unittest.main()

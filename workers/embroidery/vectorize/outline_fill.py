@@ -21,6 +21,8 @@ MIN_ENCLOSED_SHARE = 0.60      # ... en al menos esta fracción del contorno
 BORDER_MIN_MM, BORDER_MAX_MM = 0.8, 1.6
 CONSUMED_SHARE = 0.85          # una pieza oscura que los bordes cubren en esta fracción no se cose aparte
 BORDER_SPACING_MM = 0.40       # zigzag pico a pico: el satén estándar de la guía
+SMOOTHING_PASSES = 2           # corte de esquinas (Chaikin): saca el escalón de píxel sin mover el contorno más de 1/2 px
+BORDER_NODE_SPACING_MM = 0.5     # el zigzag se arma por tramo: tramos de 0,07 mm (tras suavizar) lo dejan angosto e irregular
 NARROW_FILL_MM = 4.0           # ancho medio (2·área/perímetro) bajo el cual el refuerzo de 1,5 mm de margen no entra
 BORDER_ROLE = "outline_border"
 FILL_ROLE = "outlined_fill"
@@ -48,6 +50,42 @@ def _dark_object(document):
 
 def _count(image):
     return image.histogram()[255]
+
+
+def smooth(ring, passes=SMOOTHING_PASSES):
+    """Chaikin sobre un anillo cerrado: un contorno calcado de píxeles sale escalonado y la puntada lo copia (Floricienta,
+    0,28 mm/px). Si el anillo suavizado se cruzara consigo mismo, queda el original."""
+    current = list(ring)
+    for _ in range(passes):
+        if len(current) < 3:
+            return list(ring)
+        nxt = []
+        for a, b in zip(current, current[1:] + current[:1]):
+            nxt.append((.75 * a[0] + .25 * b[0], .75 * a[1] + .25 * b[1]))
+            nxt.append((.25 * a[0] + .75 * b[0], .25 * a[1] + .75 * b[1]))
+        current = nxt
+    current = [(round(x, 4), round(y, 4)) for x, y in current]
+    return current if stitchable.simple_ring(current) else list(ring)
+
+
+def resample(ring, spacing=BORDER_NODE_SPACING_MM):
+    """Puntos cada `spacing` mm a lo largo de un anillo cerrado (al menos 8), para que el zigzag tenga tramos parejos."""
+    closed = list(ring) + [ring[0]]
+    lengths = [math.dist(a, b) for a, b in zip(closed, closed[1:])]
+    total = sum(lengths)
+    count = max(8, round(total / spacing))
+    if not total:
+        return list(ring)
+    points, walked, i = [], 0., 0
+    for k in range(count):
+        target = k * total / count
+        while walked + lengths[i] < target and i < len(lengths) - 1:
+            walked += lengths[i]
+            i += 1
+        t = (target - walked) / lengths[i] if lengths[i] else 0
+        a, b = closed[i], closed[i + 1]
+        points.append((round(a[0] + (b[0] - a[0]) * t, 4), round(a[1] + (b[1] - a[1]) * t, 4)))
+    return points if stitchable.simple_ring(points) else list(ring)
 
 
 def _enclosure(piece, near, search, cancel):
@@ -100,13 +138,13 @@ def plan(document, scale, grid_origin, tolerance, cancel=None):
             measured = (math.sqrt(perimeter ** 2 + 4 * math.pi * area) - perimeter) / (2 * math.pi) if perimeter else 0
             width = min(BORDER_MAX_MM, max(BORDER_MIN_MM, measured))
             grown = rg._disk_dilate(piece, max(1, round(width / 2 / scale)), cancel)
-            rings = rg._mask_contours(grown, (origin[0] - pad, origin[1] - pad), scale, tolerance, cancel)
+            rings = [smooth(ring) for ring in rg._mask_contours(grown, (origin[0] - pad, origin[1] - pad), scale, tolerance, cancel)]
             if not rings:
                 continue
             mean_width = 2 * stitchable.ring_area_mm2(outer) / perimeter if perimeter else 0
             result.fills.setdefault(obj.object_id, {})[index] = {"rings": rings, "width_mm": width,
                                                                  "narrow": mean_width < NARROW_FILL_MM}
-            result.borders.extend((ring_mm, width, obj.object_id, index) for ring_mm in rings)
+            result.borders.extend((resample(ring_mm), width, obj.object_id, index) for ring_mm in rings)
             explained = rg._disk_dilate(piece, max(1, round(1.25 * width / scale)), cancel)
             covered.paste(ImageChops.lighter(covered.crop((left, top, left + piece.width, top + piece.height)), explained),
                           (left, top))
