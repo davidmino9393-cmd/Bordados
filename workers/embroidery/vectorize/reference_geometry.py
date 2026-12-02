@@ -641,7 +641,7 @@ def _apply_outline(obj, rings, outlined):
     if obj.object_id == outlined.dark_object_id:
         rings += [outline_fill.border_unit(outline_fill.BORDER_INDEX_FROM + n, ring, width, f"{source}:{index}")
                   for n, (ring, width, source, index) in enumerate(outlined.borders)]
-    return rings
+    return tuple(rings)  # el contrato (design.py) es una tupla y model_copy no valida: una lista hace avisar a Pydantic al guardar
 
 
 def groups(obj, rings):

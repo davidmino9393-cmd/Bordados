@@ -232,6 +232,21 @@ class ReferenceTechniqueTests(unittest.TestCase):
 
 
 
+class ContractTypeTests(unittest.TestCase):
+    def test_measured_rings_keep_the_contract_type_and_serialise_without_warnings(self):
+        """design.py declara reference_rings como tupla; model_copy no valida, y el relleno con borde dejaba una lista que hacía
+        avisar a Pydantic al guardar la evidencia del job (Floricienta)."""
+        import warnings
+        from test_outline_fill import sticker
+        derived, _ = geometry.apply(sticker().document)
+        self.assertTrue(any(u.get("border_width_mm") for o in derived.objects for u in o.reference_rings))  # pasó por el borde
+        self.assertTrue(derived.objects)
+        for obj in derived.objects:
+            self.assertIsInstance(obj.reference_rings, tuple)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            derived.model_dump_json()
+
 class SatinFallbackTests(unittest.TestCase):
     """El Fortín: satin pieces too short to bisect were dropped and the C lost axis between units."""
 
